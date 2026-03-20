@@ -1,4 +1,4 @@
-const CACHE_NAME = 'proworx-timetracker-v1';
+const CACHE_NAME = 'proworx-timetracker-v2';
 const STATIC_ASSETS = [
   '/',
   '/dashboard',
