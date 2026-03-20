@@ -9,6 +9,7 @@ const schema = defineSchema({
     name: v.string(),
     ownerId: v.id("users"),
     createdAt: v.string(), // ISO timestamp
+    logoStorageId: v.optional(v.string()), // Convex file storage ID for org logo
   }).index("by_ownerId", ["ownerId"]),
 
   orgMembers: defineTable({
@@ -44,12 +45,17 @@ const schema = defineSchema({
     notes: v.optional(v.string()),
     userId: v.id("users"), // who entered this (legacy + audit)
     orgId: v.optional(v.id("organizations")),
+    // Approval workflow — missing/undefined = "approved" (backward compat)
+    status: v.optional(v.union(v.literal("pending"), v.literal("approved"), v.literal("rejected"))),
+    reviewedAt: v.optional(v.string()), // ISO timestamp when approved/rejected
+    adminNotes: v.optional(v.string()), // Admin notes when adjusting/rejecting
   })
     .index("by_worker", ["workerId"])
     .index("by_worker_date", ["workerId", "date"])
     .index("by_userId", ["userId"])
     .index("by_date", ["date"])
-    .index("by_orgId", ["orgId"]),
+    .index("by_orgId", ["orgId"])
+    .index("by_orgId_status", ["orgId", "status"]),
 
   taxSettings: defineTable({
     federalRate: v.number(), // percentage e.g. 10

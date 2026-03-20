@@ -2,6 +2,10 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 
+/** Admin email that auto-creates the ProWorx org on signup */
+const ADMIN_EMAIL = "detailing@proworxdetailing.com";
+const DEFAULT_ORG_NAME = "ProWorx Mobile Detailing";
+
 /**
  * Get the current user's organization membership.
  * Returns null if not a member of any org.
@@ -21,11 +25,17 @@ export const getUserMembership = query({
 
     const org = await ctx.db.get(membership.orgId);
 
+    let logoUrl: string | null = null;
+    if (org?.logoStorageId) {
+      logoUrl = await ctx.storage.getUrl(org.logoStorageId) ?? null;
+    }
+
     return {
       orgId: membership.orgId,
       orgName: org?.name ?? "Unknown",
       role: membership.role,
       linkedWorkerId: membership.linkedWorkerId ?? null,
+      logoUrl,
     };
   },
 });
@@ -127,9 +137,16 @@ export const autoSetup = mutation({
 
     const unmigrated = legacyWorkers.filter((w) => !w.orgId);
 
-    if (unmigrated.length > 0) {
+    // 4b. Admin email auto-creates org even with no legacy data
+    const isAdminEmail = email === ADMIN_EMAIL.toLowerCase();
+
+    if (unmigrated.length > 0 || isAdminEmail) {
       // Create org and migrate all data
-      const orgName = user?.name ? `${user.name}'s Business` : "My Business";
+      const orgName = isAdminEmail
+        ? DEFAULT_ORG_NAME
+        : user?.name
+          ? `${user.name}'s Business`
+          : "My Business";
 
       const orgId = await ctx.db.insert("organizations", {
         name: orgName,
@@ -210,6 +227,84 @@ export const updateOrgName = mutation({
     }
 
     await ctx.db.patch(membership.orgId, { name: args.name.trim() });
+    return null;
+  },
+});
+
+/**
+ * Generate upload URL for org logo.
+ */
+export const generateLogoUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+
+    const membership = await ctx.db
+      .query("orgMembers")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+
+    if (!membership || membership.role !== "admin") {
+      throw new Error("Admin access required");
+    }
+
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * Save the uploaded logo storage ID to the org.
+ */
+export const saveOrgLogo = mutation({
+  args: { storageId: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+
+    const membership = await ctx.db
+      .query("orgMembers")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+
+    if (!membership || membership.role !== "admin") {
+      throw new Error("Admin access required");
+    }
+
+    // Delete old logo if exists
+    const org = await ctx.db.get(membership.orgId);
+    if (org?.logoStorageId) {
+      await ctx.storage.delete(org.logoStorageId);
+    }
+
+    await ctx.db.patch(membership.orgId, { logoStorageId: args.storageId });
+    return null;
+  },
+});
+
+/**
+ * Remove the org logo.
+ */
+export const removeOrgLogo = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Not authenticated");
+
+    const membership = await ctx.db
+      .query("orgMembers")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+
+    if (!membership || membership.role !== "admin") {
+      throw new Error("Admin access required");
+    }
+
+    const org = await ctx.db.get(membership.orgId);
+    if (org?.logoStorageId) {
+      await ctx.storage.delete(org.logoStorageId);
+      await ctx.db.patch(membership.orgId, { logoStorageId: undefined });
+    }
     return null;
   },
 });

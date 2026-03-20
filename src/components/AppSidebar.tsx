@@ -220,9 +220,17 @@ function SidebarHeaderContent() {
         onClick={() => setOpenMobile(false)}
         className="flex items-center gap-2.5 px-2 py-1 font-semibold text-lg"
       >
-        <div className="size-8 rounded-lg bg-emerald-600 flex items-center justify-center">
-          <Clock className="size-4 text-white" />
-        </div>
+        {membership?.logoUrl ? (
+          <img
+            src={membership.logoUrl}
+            alt="Logo"
+            className="size-8 rounded-lg object-cover"
+          />
+        ) : (
+          <div className="size-8 rounded-lg bg-emerald-600 flex items-center justify-center">
+            <Clock className="size-4 text-white" />
+          </div>
+        )}
         <div className="flex flex-col">
           <span className="text-base leading-tight">{APP_NAME}</span>
           {membership?.orgName && (

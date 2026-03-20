@@ -8,6 +8,7 @@ export interface OrgMembership {
   orgName: string;
   role: "admin" | "worker";
   linkedWorkerId: Id<"workers"> | null;
+  logoUrl: string | null;
 }
 
 interface OrgContextValue {

@@ -6,6 +6,9 @@ import {
   Trash2,
   Pencil,
   Clock,
+  CheckCircle2,
+  AlertCircle,
+  XCircle,
 } from "lucide-react";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
@@ -266,6 +269,25 @@ export default function TimeEntriesPage() {
                             <Badge variant="secondary" className="text-xs">
                               {formatHours(entry.hoursWorked)}
                             </Badge>
+                            {/* Status badge */}
+                            {entry.status === "pending" && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-amber-300 text-amber-700 bg-amber-50">
+                                <AlertCircle className="h-2.5 w-2.5 mr-0.5" />
+                                Pending
+                              </Badge>
+                            )}
+                            {entry.status === "rejected" && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-red-300 text-red-700 bg-red-50">
+                                <XCircle className="h-2.5 w-2.5 mr-0.5" />
+                                Rejected
+                              </Badge>
+                            )}
+                            {(!entry.status || entry.status === "approved") && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-emerald-300 text-emerald-700 bg-emerald-50">
+                                <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+                                Approved
+                              </Badge>
+                            )}
                             {entry.notes && (
                               <span className="text-xs text-muted-foreground hidden sm:inline">
                                 — {entry.notes}

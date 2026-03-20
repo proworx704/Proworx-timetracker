@@ -126,8 +126,12 @@ export const generate = mutation({
         .withIndex("by_worker", (q) => q.eq("workerId", worker._id))
         .collect();
 
+      // Only count approved entries (missing status = approved for backward compat)
       const weekEntries = entries.filter(
-        (e) => e.date >= args.weekStart && e.date <= args.weekEnd
+        (e) =>
+          e.date >= args.weekStart &&
+          e.date <= args.weekEnd &&
+          (!e.status || e.status === "approved")
       );
 
       if (weekEntries.length === 0) continue;

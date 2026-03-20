@@ -7,6 +7,9 @@ import {
   Pencil,
   Clock,
   DollarSign,
+  CheckCircle2,
+  AlertCircle,
+  XCircle,
 } from "lucide-react";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
@@ -37,6 +40,36 @@ import {
   shiftWeek,
   today,
 } from "@/lib/dateUtils";
+
+/** Status badge component */
+function StatusBadge({ status }: { status?: string }) {
+  const effectiveStatus = status || "approved";
+  switch (effectiveStatus) {
+    case "pending":
+      return (
+        <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-amber-300 text-amber-700 bg-amber-50">
+          <AlertCircle className="h-2.5 w-2.5 mr-0.5" />
+          Pending
+        </Badge>
+      );
+    case "approved":
+      return (
+        <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-emerald-300 text-emerald-700 bg-emerald-50">
+          <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" />
+          Approved
+        </Badge>
+      );
+    case "rejected":
+      return (
+        <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-red-300 text-red-700 bg-red-50">
+          <XCircle className="h-2.5 w-2.5 mr-0.5" />
+          Rejected
+        </Badge>
+      );
+    default:
+      return null;
+  }
+}
 
 export default function WorkerDashboardPage() {
   const { linkedWorkerId } = useRequiredOrg();
@@ -78,7 +111,11 @@ export default function WorkerDashboardPage() {
     [payouts, linkedWorkerId]
   );
 
-  const totalHours = myEntries.reduce((sum, e) => sum + e.hoursWorked, 0);
+  // Only count approved hours for stats
+  const approvedEntries = myEntries.filter((e) => !e.status || e.status === "approved");
+  const pendingEntries = myEntries.filter((e) => e.status === "pending");
+  const totalHours = approvedEntries.reduce((sum, e) => sum + e.hoursWorked, 0);
+  const pendingHours = pendingEntries.reduce((sum, e) => sum + e.hoursWorked, 0);
 
   // Group entries by day
   const entriesByDay = useMemo(() => {
@@ -145,7 +182,7 @@ export default function WorkerDashboardPage() {
           endTime,
           notes: notes.trim() || undefined,
         });
-        toast.success("Time logged!");
+        toast.success("Time submitted for approval!");
       }
       setDialogOpen(false);
     } catch {
@@ -158,7 +195,7 @@ export default function WorkerDashboardPage() {
       await removeEntry({ id });
       toast.success("Entry removed");
     } catch {
-      toast.error("Could not delete entry");
+      toast.error("You can only delete pending entries");
     }
   };
 
@@ -221,13 +258,15 @@ export default function WorkerDashboardPage() {
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Hours This Week</CardTitle>
+            <CardTitle className="text-sm font-medium">Approved Hours</CardTitle>
             <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{formatHours(totalHours)}</div>
             <p className="text-xs text-muted-foreground">
-              {myEntries.length} {myEntries.length === 1 ? "entry" : "entries"}
+              {approvedEntries.length} approved{pendingEntries.length > 0 && (
+                <span className="text-amber-600"> · {formatHours(pendingHours)} pending</span>
+              )}
             </p>
           </CardContent>
         </Card>
@@ -242,7 +281,7 @@ export default function WorkerDashboardPage() {
                 {formatCurrency(myWorker.hourlyRate)}/hr
               </div>
               <p className="text-xs text-muted-foreground">
-                ~{formatCurrency(totalHours * myWorker.hourlyRate)} gross
+                ~{formatCurrency(totalHours * myWorker.hourlyRate)} gross (approved)
               </p>
             </CardContent>
           </Card>
@@ -279,7 +318,8 @@ export default function WorkerDashboardPage() {
       <div className="space-y-3">
         {weekDays.map((day) => {
           const dayEntries = entriesByDay[day] ?? [];
-          const dayHours = dayEntries.reduce((sum, e) => sum + e.hoursWorked, 0);
+          const dayApproved = dayEntries.filter((e) => !e.status || e.status === "approved");
+          const dayHours = dayApproved.reduce((sum, e) => sum + e.hoursWorked, 0);
 
           return (
             <Card key={day}>
@@ -291,7 +331,7 @@ export default function WorkerDashboardPage() {
                     </CardTitle>
                     {dayEntries.length > 0 && (
                       <Badge variant="secondary" className="text-xs">
-                        {formatHours(dayHours)}
+                        {formatHours(dayHours)} approved
                       </Badge>
                     )}
                   </div>
@@ -309,48 +349,69 @@ export default function WorkerDashboardPage() {
               {dayEntries.length > 0 && (
                 <CardContent className="px-4 pb-3 pt-0">
                   <div className="space-y-2">
-                    {dayEntries.map((entry) => (
-                      <div
-                        key={entry._id}
-                        className="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="flex items-center gap-1.5">
-                            <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                            <span className="text-sm font-medium">
-                              {formatTime12hr(entry.startTime)} –{" "}
-                              {formatTime12hr(entry.endTime)}
-                            </span>
+                    {dayEntries.map((entry) => {
+                      const isPending = entry.status === "pending";
+                      const isRejected = entry.status === "rejected";
+                      return (
+                        <div
+                          key={entry._id}
+                          className={`flex items-center justify-between rounded-md px-3 py-2 ${
+                            isRejected
+                              ? "bg-red-50 dark:bg-red-950/20"
+                              : isPending
+                                ? "bg-amber-50 dark:bg-amber-950/20"
+                                : "bg-muted/50"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-1.5">
+                              <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                              <span className="text-sm font-medium">
+                                {formatTime12hr(entry.startTime)} –{" "}
+                                {formatTime12hr(entry.endTime)}
+                              </span>
+                            </div>
+                            <Badge variant="secondary" className="text-xs">
+                              {formatHours(entry.hoursWorked)}
+                            </Badge>
+                            <StatusBadge status={entry.status} />
+                            {entry.notes && (
+                              <span className="text-xs text-muted-foreground hidden sm:inline">
+                                — {entry.notes}
+                              </span>
+                            )}
+                            {entry.adminNotes && (
+                              <span className="text-xs text-red-600 hidden sm:inline">
+                                Admin: {entry.adminNotes}
+                              </span>
+                            )}
                           </div>
-                          <Badge variant="secondary" className="text-xs">
-                            {formatHours(entry.hoursWorked)}
-                          </Badge>
-                          {entry.notes && (
-                            <span className="text-xs text-muted-foreground hidden sm:inline">
-                              — {entry.notes}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {/* Only show edit/delete for pending entries */}
+                            {isPending && (
+                              <>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  onClick={() => openEdit(entry)}
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-destructive hover:text-destructive"
+                                  onClick={() => handleDelete(entry._id)}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            onClick={() => openEdit(entry)}
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-destructive hover:text-destructive"
-                            onClick={() => handleDelete(entry._id)}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </CardContent>
               )}
@@ -367,7 +428,9 @@ export default function WorkerDashboardPage() {
               {editingId ? "Edit Time Entry" : "Log Time"}
             </DialogTitle>
             <DialogDescription>
-              Log your work hours. Start and end times are required.
+              {editingId
+                ? "Update your pending entry."
+                : "Submit your work hours for admin approval."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -426,7 +489,7 @@ export default function WorkerDashboardPage() {
               Cancel
             </Button>
             <Button onClick={handleSave}>
-              {editingId ? "Save Changes" : "Log Time"}
+              {editingId ? "Save Changes" : "Submit for Approval"}
             </Button>
           </DialogFooter>
         </DialogContent>

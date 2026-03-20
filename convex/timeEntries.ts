@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { getUserOrgMembership, requireMember } from "./lib";
+import { getUserOrgMembership, requireAdmin, requireMember } from "./lib";
 
 function calculateHours(startTime: string, endTime: string): number {
   const [startH, startM] = startTime.split(":").map(Number);
@@ -9,6 +9,12 @@ function calculateHours(startTime: string, endTime: string): number {
   // Handle overnight shifts
   if (hours < 0) hours += 24;
   return Math.round(hours * 100) / 100;
+}
+
+/** Helper: treat missing status as "approved" for backward compat */
+function effectiveStatus(status?: string): "pending" | "approved" | "rejected" {
+  if (!status) return "approved";
+  return status as "pending" | "approved" | "rejected";
 }
 
 /**
@@ -95,9 +101,28 @@ export const listByWorkerAndWeek = query({
 });
 
 /**
+ * List pending time entries for the org (admin only).
+ * Used on the admin dashboard to show entries awaiting approval.
+ */
+export const listPending = query({
+  args: {},
+  handler: async (ctx) => {
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem || mem.role !== "admin") return [];
+
+    return await ctx.db
+      .query("timeEntries")
+      .withIndex("by_orgId_status", (q) =>
+        q.eq("orgId", mem.orgId).eq("status", "pending")
+      )
+      .collect();
+  },
+});
+
+/**
  * Create a time entry.
- * Admin: can create for any worker in the org.
- * Worker: can only create for their linked worker.
+ * Admin: can create for any worker in the org. Auto-approved.
+ * Worker: can only create for their linked worker. Starts as "pending".
  */
 export const create = mutation({
   args: {
@@ -120,11 +145,14 @@ export const create = mutation({
     }
 
     const hoursWorked = calculateHours(args.startTime, args.endTime);
+
     return await ctx.db.insert("timeEntries", {
       ...args,
       hoursWorked,
       userId,
       orgId,
+      // Admin entries are auto-approved; worker entries need approval
+      status: role === "admin" ? "approved" : "pending",
     });
   },
 });
@@ -145,9 +173,15 @@ export const update = mutation({
     const entry = await ctx.db.get(args.id);
     if (!entry || entry.orgId !== orgId) throw new Error("Not found");
 
-    // Workers can only edit their own entries
-    if (role === "worker" && linkedWorkerId !== entry.workerId) {
-      throw new Error("You can only edit your own entries");
+    // Workers can only edit their own entries AND only if pending
+    if (role === "worker") {
+      if (linkedWorkerId !== entry.workerId) {
+        throw new Error("You can only edit your own entries");
+      }
+      const status = effectiveStatus(entry.status);
+      if (status !== "pending") {
+        throw new Error("You can only edit pending entries");
+      }
     }
 
     const startTime = args.startTime ?? entry.startTime;
@@ -158,6 +192,9 @@ export const update = mutation({
     const filtered = Object.fromEntries(
       Object.entries(updates).filter(([, v]) => v !== undefined)
     );
+
+    // If admin is editing, keep the current status. If it was pending, it stays pending
+    // (admin should use approve/adjustAndApprove to change status)
     await ctx.db.patch(id, { ...filtered, hoursWorked });
     return null;
   },
@@ -172,12 +209,96 @@ export const remove = mutation({
     const entry = await ctx.db.get(args.id);
     if (!entry || entry.orgId !== orgId) throw new Error("Not found");
 
-    // Workers can only delete their own entries
-    if (role === "worker" && linkedWorkerId !== entry.workerId) {
-      throw new Error("You can only delete your own entries");
+    // Workers can only delete their own pending entries
+    if (role === "worker") {
+      if (linkedWorkerId !== entry.workerId) {
+        throw new Error("You can only delete your own entries");
+      }
+      const status = effectiveStatus(entry.status);
+      if (status !== "pending") {
+        throw new Error("You can only delete pending entries");
+      }
     }
 
     await ctx.db.delete(args.id);
+    return null;
+  },
+});
+
+/**
+ * Approve a pending time entry (admin only).
+ */
+export const approve = mutation({
+  args: { id: v.id("timeEntries") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { orgId } = await requireAdmin(ctx);
+
+    const entry = await ctx.db.get(args.id);
+    if (!entry || entry.orgId !== orgId) throw new Error("Not found");
+
+    await ctx.db.patch(args.id, {
+      status: "approved",
+      reviewedAt: new Date().toISOString(),
+    });
+    return null;
+  },
+});
+
+/**
+ * Reject a pending time entry (admin only).
+ */
+export const reject = mutation({
+  args: {
+    id: v.id("timeEntries"),
+    adminNotes: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { orgId } = await requireAdmin(ctx);
+
+    const entry = await ctx.db.get(args.id);
+    if (!entry || entry.orgId !== orgId) throw new Error("Not found");
+
+    await ctx.db.patch(args.id, {
+      status: "rejected",
+      reviewedAt: new Date().toISOString(),
+      adminNotes: args.adminNotes,
+    });
+    return null;
+  },
+});
+
+/**
+ * Adjust hours and approve in one step (admin only).
+ * Lets admin correct start/end times before approving.
+ */
+export const adjustAndApprove = mutation({
+  args: {
+    id: v.id("timeEntries"),
+    startTime: v.optional(v.string()),
+    endTime: v.optional(v.string()),
+    adminNotes: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { orgId } = await requireAdmin(ctx);
+
+    const entry = await ctx.db.get(args.id);
+    if (!entry || entry.orgId !== orgId) throw new Error("Not found");
+
+    const startTime = args.startTime ?? entry.startTime;
+    const endTime = args.endTime ?? entry.endTime;
+    const hoursWorked = calculateHours(startTime, endTime);
+
+    await ctx.db.patch(args.id, {
+      startTime,
+      endTime,
+      hoursWorked,
+      status: "approved",
+      reviewedAt: new Date().toISOString(),
+      adminNotes: args.adminNotes,
+    });
     return null;
   },
 });

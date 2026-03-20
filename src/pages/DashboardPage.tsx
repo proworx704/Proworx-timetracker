@@ -8,13 +8,29 @@ import {
   CalendarDays,
   CheckCircle2,
   Circle,
+  AlertCircle,
+  Check,
+  X,
+  Pencil,
 } from "lucide-react";
 import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   formatCurrency,
   formatDateShort,
@@ -38,34 +54,104 @@ export default function DashboardPage() {
   const workers = useQuery(api.workers.list) ?? [];
   const entries = useQuery(api.timeEntries.listByWeek, { weekStart, weekEnd }) ?? [];
   const payouts = useQuery(api.weeklyPayouts.listByWeek, { weekStart }) ?? [];
+  const pendingEntries = useQuery(api.timeEntries.listPending) ?? [];
   const generatePayouts = useMutation(api.weeklyPayouts.generate);
   const markPaid = useMutation(api.weeklyPayouts.markPaid);
   const markUnpaid = useMutation(api.weeklyPayouts.markUnpaid);
+  const approveEntry = useMutation(api.timeEntries.approve);
+  const rejectEntry = useMutation(api.timeEntries.reject);
+  const adjustAndApprove = useMutation(api.timeEntries.adjustAndApprove);
 
   const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
   const payDate = useMemo(() => getPayDate(weekEnd), [weekEnd]);
   const isCurrentWeek = weekStart === getWeekStart(new Date());
 
-  // Aggregate stats
-  const totalHours = entries.reduce((sum, e) => sum + e.hoursWorked, 0);
-  const activeWorkerIds = new Set(entries.map((e) => e.workerId));
+  // Only count approved entries for stats
+  const approvedEntries = useMemo(
+    () => entries.filter((e) => !e.status || e.status === "approved"),
+    [entries]
+  );
+  const pendingWeekEntries = useMemo(
+    () => entries.filter((e) => e.status === "pending"),
+    [entries]
+  );
+
+  const totalHours = approvedEntries.reduce((sum, e) => sum + e.hoursWorked, 0);
+  const activeWorkerIds = new Set(approvedEntries.map((e) => e.workerId));
   const workerMap = Object.fromEntries(workers.map((w) => [w._id, w]));
 
-  // Per-worker summary
+  // Per-worker summary (approved only)
   const workerSummaries = useMemo(() => {
-    const map: Record<string, { hours: number; entries: typeof entries }> = {};
-    for (const e of entries) {
+    const map: Record<string, { hours: number; entries: typeof approvedEntries }> = {};
+    for (const e of approvedEntries) {
       if (!map[e.workerId]) map[e.workerId] = { hours: 0, entries: [] };
       map[e.workerId].hours += e.hoursWorked;
       map[e.workerId].entries.push(e);
     }
     return map;
-  }, [entries]);
+  }, [approvedEntries]);
 
   const totalGrossPay = payouts.reduce((sum, p) => sum + p.grossPay, 0);
   const totalNetPay = payouts.reduce((sum, p) => sum + p.netPay, 0);
   const totalDeductions = payouts.reduce((sum, p) => sum + p.totalDeductions, 0);
   const allPaid = payouts.length > 0 && payouts.every((p) => p.isPaid);
+
+  // Adjust dialog state
+  const [adjustDialog, setAdjustDialog] = useState<{
+    open: boolean;
+    entryId?: Id<"timeEntries">;
+    workerName?: string;
+    date?: string;
+    startTime: string;
+    endTime: string;
+    notes: string;
+  }>({ open: false, startTime: "", endTime: "", notes: "" });
+
+  const openAdjust = (entry: (typeof pendingEntries)[0]) => {
+    setAdjustDialog({
+      open: true,
+      entryId: entry._id,
+      workerName: workerMap[entry.workerId]?.name ?? "Worker",
+      date: entry.date,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+      notes: "",
+    });
+  };
+
+  const handleAdjustSave = async () => {
+    if (!adjustDialog.entryId) return;
+    try {
+      await adjustAndApprove({
+        id: adjustDialog.entryId,
+        startTime: adjustDialog.startTime,
+        endTime: adjustDialog.endTime,
+        adminNotes: adjustDialog.notes.trim() || undefined,
+      });
+      toast.success("Hours adjusted and approved");
+      setAdjustDialog({ open: false, startTime: "", endTime: "", notes: "" });
+    } catch {
+      toast.error("Failed to adjust");
+    }
+  };
+
+  const handleApprove = async (id: Id<"timeEntries">) => {
+    try {
+      await approveEntry({ id });
+      toast.success("Entry approved");
+    } catch {
+      toast.error("Failed to approve");
+    }
+  };
+
+  const handleReject = async (id: Id<"timeEntries">) => {
+    try {
+      await rejectEntry({ id });
+      toast.success("Entry rejected");
+    } catch {
+      toast.error("Failed to reject");
+    }
+  };
 
   const handleGenerate = async () => {
     await generatePayouts({ weekStart, weekEnd });
@@ -108,17 +194,87 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Pending Approvals Banner */}
+      {pendingEntries.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-5 w-5 text-amber-600" />
+              <CardTitle className="text-base text-amber-800 dark:text-amber-200">
+                {pendingEntries.length} Pending Approval{pendingEntries.length !== 1 ? "s" : ""}
+              </CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {pendingEntries.map((entry) => {
+              const worker = workerMap[entry.workerId];
+              return (
+                <div
+                  key={entry._id}
+                  className="flex items-center justify-between rounded-lg bg-white dark:bg-gray-900 p-3 shadow-sm"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-medium text-sm">
+                      {worker?.name ?? "Unknown Worker"}
+                    </div>
+                    <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
+                      <span>{formatDateShort(entry.date)}</span>
+                      <span>
+                        {formatTime12hr(entry.startTime)} – {formatTime12hr(entry.endTime)}
+                      </span>
+                      <span className="font-medium">{formatHours(entry.hoursWorked)}</span>
+                      {entry.notes && <span className="italic">"{entry.notes}"</span>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 text-xs gap-1"
+                      onClick={() => openAdjust(entry)}
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Adjust
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="default"
+                      className="h-8 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700"
+                      onClick={() => handleApprove(entry._id)}
+                    >
+                      <Check className="h-3 w-3" />
+                      Approve
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      className="h-8 text-xs gap-1"
+                      onClick={() => handleReject(entry._id)}
+                    >
+                      <X className="h-3 w-3" />
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Stats Cards */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Hours</CardTitle>
+            <CardTitle className="text-sm font-medium">Approved Hours</CardTitle>
             <Clock className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{formatHours(totalHours)}</div>
             <p className="text-xs text-muted-foreground">
-              {entries.length} entries this week
+              {approvedEntries.length} approved{pendingWeekEntries.length > 0 && (
+                <span className="text-amber-600"> · {pendingWeekEntries.length} pending</span>
+              )}
             </p>
           </CardContent>
         </Card>
@@ -182,7 +338,7 @@ export default function DashboardPage() {
             Log Time
           </Button>
         </Link>
-        {entries.length > 0 && (
+        {approvedEntries.length > 0 && (
           <Button variant="outline" onClick={handleGenerate}>
             <CalendarDays className="mr-2 h-4 w-4" />
             {payouts.length > 0 ? "Recalculate Payouts" : "Generate Payouts"}
@@ -296,7 +452,7 @@ export default function DashboardPage() {
                         </>
                       ) : (
                         <p className="text-sm text-muted-foreground py-2">
-                          No hours logged this week
+                          No approved hours this week
                         </p>
                       )}
                     </CardContent>
@@ -398,6 +554,74 @@ export default function DashboardPage() {
           </Card>
         </div>
       )}
+
+      {/* Adjust Dialog */}
+      <Dialog
+        open={adjustDialog.open}
+        onOpenChange={(open) => {
+          if (!open) setAdjustDialog({ open: false, startTime: "", endTime: "", notes: "" });
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Adjust & Approve</DialogTitle>
+            <DialogDescription>
+              Adjust {adjustDialog.workerName}'s hours for {adjustDialog.date ? formatDateShort(adjustDialog.date) : ""} before approving.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label htmlFor="adj-start">Start Time</Label>
+                <Input
+                  id="adj-start"
+                  type="time"
+                  value={adjustDialog.startTime}
+                  onChange={(e) =>
+                    setAdjustDialog((p) => ({ ...p, startTime: e.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <Label htmlFor="adj-end">End Time</Label>
+                <Input
+                  id="adj-end"
+                  type="time"
+                  value={adjustDialog.endTime}
+                  onChange={(e) =>
+                    setAdjustDialog((p) => ({ ...p, endTime: e.target.value }))
+                  }
+                />
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="adj-notes">Note (optional)</Label>
+              <Input
+                id="adj-notes"
+                value={adjustDialog.notes}
+                onChange={(e) =>
+                  setAdjustDialog((p) => ({ ...p, notes: e.target.value }))
+                }
+                placeholder="e.g. Adjusted from 5pm to 4:30pm"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() =>
+                setAdjustDialog({ open: false, startTime: "", endTime: "", notes: "" })
+              }
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleAdjustSave} className="bg-emerald-600 hover:bg-emerald-700">
+              <Check className="mr-1 h-4 w-4" />
+              Adjust & Approve
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
