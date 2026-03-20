@@ -1,178 +1,403 @@
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import {
-  Activity,
-  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   Clock,
-  Settings,
-  Sparkles,
-  TrendingUp,
+  DollarSign,
+  Users,
+  CalendarDays,
+  CheckCircle2,
+  Circle,
 } from "lucide-react";
+import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { api } from "../../convex/_generated/api";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import {
+  formatCurrency,
+  formatDateShort,
+  formatDateLong,
+  formatHours,
+  formatTime12hr,
+  getWeekStart,
+  getWeekDays,
+  shiftWeek,
+  getPayDate,
+} from "@/lib/dateUtils";
 
-const stats = [
-  {
-    title: "Stat One",
-    value: "123",
-    change: "+12%",
-    icon: Activity,
-    color: "text-chart-1",
-    bg: "bg-chart-1/10",
-  },
-  {
-    title: "Stat Two",
-    value: "456",
-    change: "+8%",
-    icon: TrendingUp,
-    color: "text-chart-2",
-    bg: "bg-chart-2/10",
-  },
-  {
-    title: "Stat Three",
-    value: "78.9",
-    change: "+24%",
-    icon: Clock,
-    color: "text-chart-3",
-    bg: "bg-chart-3/10",
-  },
-];
+export default function DashboardPage() {
+  const [weekStart, setWeekStart] = useState(() => getWeekStart(new Date()));
+  const weekEnd = useMemo(() => {
+    const d = new Date(weekStart + "T12:00:00");
+    d.setDate(d.getDate() + 6);
+    return d.toISOString().split("T")[0];
+  }, [weekStart]);
 
-const quickActions = [
-  { label: "Account Settings", href: "/settings", icon: Settings },
-];
+  const workers = useQuery(api.workers.list) ?? [];
+  const entries = useQuery(api.timeEntries.listByWeek, { weekStart, weekEnd }) ?? [];
+  const payouts = useQuery(api.weeklyPayouts.listByWeek, { weekStart }) ?? [];
+  const generatePayouts = useMutation(api.weeklyPayouts.generate);
+  const markPaid = useMutation(api.weeklyPayouts.markPaid);
+  const markUnpaid = useMutation(api.weeklyPayouts.markUnpaid);
 
-export function DashboardPage() {
-  const user = useQuery(api.auth.currentUser);
+  const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
+  const payDate = useMemo(() => getPayDate(weekEnd), [weekEnd]);
+  const isCurrentWeek = weekStart === getWeekStart(new Date());
+
+  // Aggregate stats
+  const totalHours = entries.reduce((sum, e) => sum + e.hoursWorked, 0);
+  const activeWorkerIds = new Set(entries.map((e) => e.workerId));
+  const workerMap = Object.fromEntries(workers.map((w) => [w._id, w]));
+
+  // Per-worker summary
+  const workerSummaries = useMemo(() => {
+    const map: Record<string, { hours: number; entries: typeof entries }> = {};
+    for (const e of entries) {
+      if (!map[e.workerId]) map[e.workerId] = { hours: 0, entries: [] };
+      map[e.workerId].hours += e.hoursWorked;
+      map[e.workerId].entries.push(e);
+    }
+    return map;
+  }, [entries]);
+
+  const totalGrossPay = payouts.reduce((sum, p) => sum + p.grossPay, 0);
+  const totalNetPay = payouts.reduce((sum, p) => sum + p.netPay, 0);
+  const totalDeductions = payouts.reduce((sum, p) => sum + p.totalDeductions, 0);
+  const allPaid = payouts.length > 0 && payouts.every((p) => p.isPaid);
+
+  const handleGenerate = async () => {
+    await generatePayouts({ weekStart, weekEnd });
+  };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-          Welcome back{user?.name ? `, ${user.name.split(" ")[0]}` : ""}
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          Dashboard subtitle goes here
-        </p>
+    <div className="space-y-6">
+      {/* Week Navigation */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+          <p className="text-muted-foreground">
+            {formatDateLong(weekStart)} — {formatDateLong(weekEnd)}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setWeekStart(shiftWeek(weekStart, -1))}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          {!isCurrentWeek && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setWeekStart(getWeekStart(new Date()))}
+            >
+              This Week
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setWeekStart(shiftWeek(weekStart, 1))}
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {stats.map(stat => (
-          <Card key={stat.title}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                {stat.title}
-              </CardTitle>
-              <div className={`rounded-lg p-2 ${stat.bg}`}>
-                <stat.icon className={`size-4 ${stat.color}`} />
+      {/* Stats Cards */}
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Hours</CardTitle>
+            <Clock className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{formatHours(totalHours)}</div>
+            <p className="text-xs text-muted-foreground">
+              {entries.length} entries this week
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Gross Pay</CardTitle>
+            <DollarSign className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {payouts.length > 0 ? formatCurrency(totalGrossPay) : "—"}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {payouts.length > 0
+                ? `${formatCurrency(totalDeductions)} in taxes`
+                : "Generate payouts to calculate"}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Net Payout</CardTitle>
+            <DollarSign className="h-4 w-4 text-emerald-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-emerald-600">
+              {payouts.length > 0 ? formatCurrency(totalNetPay) : "—"}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {payouts.length > 0 ? (
+                allPaid ? (
+                  <span className="text-emerald-600">✓ All paid</span>
+                ) : (
+                  `Due ${formatDateShort(payDate)}`
+                )
+              ) : (
+                "After tax deductions"
+              )}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Workers</CardTitle>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{activeWorkerIds.size}</div>
+            <p className="text-xs text-muted-foreground">
+              of {workers.filter((w) => w.isActive).length} active logged hours
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Actions */}
+      <div className="flex flex-wrap gap-3">
+        <Link to="/time-entries">
+          <Button>
+            <Clock className="mr-2 h-4 w-4" />
+            Log Time
+          </Button>
+        </Link>
+        {entries.length > 0 && (
+          <Button variant="outline" onClick={handleGenerate}>
+            <CalendarDays className="mr-2 h-4 w-4" />
+            {payouts.length > 0 ? "Recalculate Payouts" : "Generate Payouts"}
+          </Button>
+        )}
+      </div>
+
+      {/* Worker Weekly Breakdown */}
+      <div className="space-y-4">
+        <h2 className="text-lg font-semibold">Worker Breakdown</h2>
+        {workers.filter((w) => w.isActive).length === 0 ? (
+          <Card>
+            <CardContent className="py-8 text-center text-muted-foreground">
+              <Users className="mx-auto h-8 w-8 mb-2 opacity-50" />
+              <p>No workers yet.</p>
+              <Link to="/workers">
+                <Button variant="link">Add your first worker →</Button>
+              </Link>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {workers
+              .filter((w) => w.isActive)
+              .map((worker) => {
+                const summary = workerSummaries[worker._id];
+                const payout = payouts.find((p) => p.workerId === worker._id);
+                return (
+                  <Card key={worker._id}>
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-base">{worker.name}</CardTitle>
+                        <Badge variant="secondary">
+                          {formatCurrency(worker.hourlyRate)}/hr
+                        </Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {summary ? (
+                        <>
+                          {/* Daily entries */}
+                          <div className="space-y-1">
+                            {weekDays.map((day) => {
+                              const dayEntries = summary.entries.filter(
+                                (e) => e.date === day
+                              );
+                              if (dayEntries.length === 0) return null;
+                              const dayHours = dayEntries.reduce(
+                                (s, e) => s + e.hoursWorked,
+                                0
+                              );
+                              return (
+                                <div
+                                  key={day}
+                                  className="flex items-center justify-between text-sm"
+                                >
+                                  <span className="text-muted-foreground">
+                                    {formatDateShort(day)}
+                                  </span>
+                                  <div className="flex items-center gap-3">
+                                    <span className="text-xs text-muted-foreground">
+                                      {dayEntries
+                                        .map(
+                                          (e) =>
+                                            `${formatTime12hr(e.startTime)}–${formatTime12hr(e.endTime)}`
+                                        )
+                                        .join(", ")}
+                                    </span>
+                                    <span className="font-medium w-12 text-right">
+                                      {formatHours(dayHours)}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <div className="border-t pt-2 flex items-center justify-between text-sm font-medium">
+                            <span>Total: {formatHours(summary.hours)}</span>
+                            {payout && (
+                              <span className="text-emerald-600">
+                                Net: {formatCurrency(payout.netPay)}
+                              </span>
+                            )}
+                          </div>
+                          {payout && (
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                {payout.isPaid ? (
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                                ) : (
+                                  <Circle className="h-3.5 w-3.5" />
+                                )}
+                                {payout.isPaid
+                                  ? "Paid via Zelle"
+                                  : `Pay by ${formatDateShort(payout.payDate)}`}
+                              </div>
+                              <Button
+                                variant={payout.isPaid ? "ghost" : "default"}
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() =>
+                                  payout.isPaid
+                                    ? markUnpaid({ id: payout._id })
+                                    : markPaid({ id: payout._id })
+                                }
+                              >
+                                {payout.isPaid ? "Undo" : "Mark Paid"}
+                              </Button>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-sm text-muted-foreground py-2">
+                          No hours logged this week
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+          </div>
+        )}
+      </div>
+
+      {/* Payout Details */}
+      {payouts.length > 0 && (
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold">Payout Summary</h2>
+          <Card>
+            <CardContent className="pt-6">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left">
+                      <th className="pb-2 font-medium">Worker</th>
+                      <th className="pb-2 font-medium text-right">Hours</th>
+                      <th className="pb-2 font-medium text-right">Gross</th>
+                      <th className="pb-2 font-medium text-right">Federal</th>
+                      <th className="pb-2 font-medium text-right">NC State</th>
+                      <th className="pb-2 font-medium text-right">SS</th>
+                      <th className="pb-2 font-medium text-right">Medicare</th>
+                      <th className="pb-2 font-medium text-right">Net Pay</th>
+                      <th className="pb-2 font-medium text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payouts.map((p) => (
+                      <tr key={p._id} className="border-b last:border-0">
+                        <td className="py-2 font-medium">
+                          {workerMap[p.workerId]?.name ?? "Unknown"}
+                        </td>
+                        <td className="py-2 text-right">{formatHours(p.totalHours)}</td>
+                        <td className="py-2 text-right">{formatCurrency(p.grossPay)}</td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(p.federalTax)}
+                        </td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(p.stateTax)}
+                        </td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(p.socialSecurity)}
+                        </td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(p.medicare)}
+                        </td>
+                        <td className="py-2 text-right font-semibold text-emerald-600">
+                          {formatCurrency(p.netPay)}
+                        </td>
+                        <td className="py-2 text-center">
+                          {p.isPaid ? (
+                            <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100">
+                              Paid
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline">Unpaid</Badge>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {payouts.length > 1 && (
+                      <tr className="font-semibold bg-muted/50">
+                        <td className="py-2">Total</td>
+                        <td className="py-2 text-right">
+                          {formatHours(payouts.reduce((s, p) => s + p.totalHours, 0))}
+                        </td>
+                        <td className="py-2 text-right">{formatCurrency(totalGrossPay)}</td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(payouts.reduce((s, p) => s + p.federalTax, 0))}
+                        </td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(payouts.reduce((s, p) => s + p.stateTax, 0))}
+                        </td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(payouts.reduce((s, p) => s + p.socialSecurity, 0))}
+                        </td>
+                        <td className="py-2 text-right text-red-500">
+                          -{formatCurrency(payouts.reduce((s, p) => s + p.medicare, 0))}
+                        </td>
+                        <td className="py-2 text-right text-emerald-600">
+                          {formatCurrency(totalNetPay)}
+                        </td>
+                        <td />
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold tracking-tight">
-                {stat.value}
-              </div>
-              <div className="flex items-center gap-1 mt-1">
-                <span className="text-sm font-medium text-success">
-                  {stat.change}
-                </span>
-                <ArrowUpRight className="size-3 text-success" />
-                <span className="text-xs text-muted-foreground">
-                  from last week
-                </span>
+              <div className="mt-4 pt-3 border-t text-sm text-muted-foreground">
+                <CalendarDays className="inline h-4 w-4 mr-1" />
+                Payment due: <strong>{formatDateLong(payDate)}</strong> (Thursday)
               </div>
             </CardContent>
           </Card>
-        ))}
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Settings className="size-5 text-muted-foreground" />
-              Quick Actions
-            </CardTitle>
-            <CardDescription>Card description goes here</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            {quickActions.map(action => (
-              <Button
-                key={action.label}
-                variant="outline"
-                className="justify-between h-auto py-4 px-4 group"
-                asChild
-              >
-                <Link to={action.href}>
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-lg bg-muted p-2 transition-colors group-hover:bg-primary/10">
-                      <action.icon className="size-4 transition-colors group-hover:text-primary" />
-                    </div>
-                    <span>{action.label}</span>
-                  </div>
-                  <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </Link>
-              </Button>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Sparkles className="size-5 text-chart-3" />
-              Getting Started
-            </CardTitle>
-            <CardDescription>Card description goes here</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-4">
-              {[
-                {
-                  title: "First step title",
-                  desc: "Description of what to do",
-                  color: "bg-chart-1",
-                },
-                {
-                  title: "Second step title",
-                  desc: "Description of what to do",
-                  color: "bg-chart-2",
-                },
-                {
-                  title: "Third step title",
-                  desc: "Description of what to do",
-                  color: "bg-chart-3",
-                },
-              ].map((step, i) => (
-                <li key={i} className="flex items-start gap-4">
-                  <div className="relative">
-                    <div
-                      className={`size-8 rounded-full ${step.color} flex items-center justify-center`}
-                    >
-                      <span className="text-xs font-bold text-white">
-                        {i + 1}
-                      </span>
-                    </div>
-                    {i < 2 && (
-                      <div className="absolute top-8 left-1/2 w-px h-6 bg-border -translate-x-1/2" />
-                    )}
-                  </div>
-                  <div className="pt-1">
-                    <p className="font-medium text-sm">{step.title}</p>
-                    <p className="text-muted-foreground text-sm">{step.desc}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

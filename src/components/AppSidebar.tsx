@@ -1,6 +1,16 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
-import { LayoutDashboard, LogOut, Moon, Settings, Sun } from "lucide-react";
+import {
+  LayoutDashboard,
+  LogOut,
+  Moon,
+  Settings,
+  Sun,
+  Users,
+  Clock,
+  DollarSign,
+  Receipt,
+} from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "@/contexts/ThemeContext";
 import { APP_NAME } from "@/lib/constants";
@@ -19,6 +29,7 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -26,8 +37,16 @@ import {
   useSidebar,
 } from "./ui/sidebar";
 
-const navItems = [
+const mainNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/time-entries", label: "Time Entries", icon: Clock },
+  { href: "/workers", label: "Workers", icon: Users },
+  { href: "/payouts", label: "Payouts", icon: DollarSign },
+];
+
+const settingsNav = [
+  { href: "/tax-settings", label: "Tax Settings", icon: Receipt },
+  { href: "/settings", label: "Account", icon: Settings },
 ];
 
 function NavLink({
@@ -61,9 +80,26 @@ function SidebarNav() {
   return (
     <SidebarContent>
       <SidebarGroup>
+        <SidebarGroupLabel>Main</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
-            {navItems.map(item => (
+            {mainNav.map((item) => (
+              <NavLink
+                key={item.href}
+                href={item.href}
+                label={item.label}
+                icon={item.icon}
+                isActive={location.pathname === item.href}
+              />
+            ))}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+      <SidebarGroup>
+        <SidebarGroupLabel>Settings</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            {settingsNav.map((item) => (
               <NavLink
                 key={item.href}
                 href={item.href}
@@ -150,14 +186,14 @@ function SidebarHeaderContent() {
   return (
     <SidebarHeader className="border-b border-sidebar-border">
       <Link
-        to="/"
+        to="/dashboard"
         onClick={() => setOpenMobile(false)}
         className="flex items-center gap-2.5 px-2 py-1 font-semibold text-lg"
       >
-        <div className="size-8 rounded-lg bg-primary flex items-center justify-center">
-          <span className="text-primary-foreground font-bold text-sm">M</span>
+        <div className="size-8 rounded-lg bg-emerald-600 flex items-center justify-center">
+          <Clock className="size-4 text-white" />
         </div>
-        <span>{APP_NAME}</span>
+        <span className="text-base">{APP_NAME}</span>
       </Link>
     </SidebarHeader>
   );

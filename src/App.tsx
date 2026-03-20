@@ -12,12 +12,16 @@ import {
   LoginPage,
   SettingsPage,
   SignupPage,
+  WorkersPage,
+  TimeEntriesPage,
+  PayoutsPage,
+  TaxSettingsPage,
 } from "./pages";
 
 function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider defaultTheme="system" switchable>
+      <ThemeProvider defaultTheme="light" switchable>
         <Toaster />
         <Routes>
           <Route element={<PublicLayout />}>
@@ -31,6 +35,10 @@ function App() {
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/workers" element={<WorkersPage />} />
+              <Route path="/time-entries" element={<TimeEntriesPage />} />
+              <Route path="/payouts" element={<PayoutsPage />} />
+              <Route path="/tax-settings" element={<TaxSettingsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
           </Route>

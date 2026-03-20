@@ -1,190 +1,96 @@
-import { useConvexAuth } from "convex/react";
-import {
-  ArrowRight,
-  Check,
-  Layers,
-  Shield,
-  Sparkles,
-  Star,
-  Zap,
-} from "lucide-react";
-import { Link } from "react-router-dom";
+import { Authenticated, Unauthenticated } from "convex/react";
+import { Clock, DollarSign, Users, Shield } from "lucide-react";
+import { Link, Navigate } from "react-router-dom";
+import { APP_NAME } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 
-export function LandingPage() {
-  const { isAuthenticated, isLoading } = useConvexAuth();
-
+export default function LandingPage() {
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      <section className="relative flex-1 flex flex-col items-center justify-center px-4 py-16 md:py-24">
-        <div className="absolute inset-0 -z-10 overflow-hidden">
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,hsl(var(--border))_1px,transparent_1px),linear-gradient(to_bottom,hsl(var(--border))_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_80%_50%_at_50%_0%,#000_70%,transparent_100%)] opacity-40" />
-        </div>
-
-        <div className="max-w-5xl mx-auto text-center space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border bg-background text-xs font-medium">
-            <Star className="size-3 fill-chart-4 text-chart-4" />
-            Badge Text Goes Here
-          </div>
-
-          <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight leading-[1.1]">
-            This is the
-            <br />
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-foreground via-foreground/80 to-foreground/60">
-              Main Headline
-            </span>
-          </h1>
-
-          <p className="text-base md:text-lg text-muted-foreground max-w-xl mx-auto leading-relaxed">
-            This is the subheadline that explains what the product does and why
-            it matters. Keep it concise and compelling.
-          </p>
-
-          {!isAuthenticated && !isLoading && (
-            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-              <Button size="lg" className="text-base h-11 px-6" asChild>
+    <>
+      <Authenticated>
+        <Navigate to="/dashboard" replace />
+      </Authenticated>
+      <Unauthenticated>
+        <div className="min-h-[calc(100vh-4rem)]">
+          {/* Hero */}
+          <section className="py-20 px-4">
+            <div className="max-w-3xl mx-auto text-center space-y-6">
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 text-primary text-sm font-medium mb-4">
+                <Clock className="h-4 w-4" />
+                Simple Payroll Tracking
+              </div>
+              <h1 className="text-4xl sm:text-5xl font-bold tracking-tight">
+                Track Hours.{" "}
+                <span className="text-emerald-600">Calculate Pay.</span>
+                <br />
+                Stay Organized.
+              </h1>
+              <p className="text-lg text-muted-foreground max-w-xl mx-auto">
+                {APP_NAME} makes it easy to log work hours, auto-calculate pay
+                with tax deductions, and manage weekly payouts — all in one place.
+              </p>
+              <div className="flex gap-3 justify-center pt-4">
                 <Link to="/signup">
-                  Get Started
-                  <ArrowRight className="size-4" />
+                  <Button size="lg">Get Started</Button>
                 </Link>
-              </Button>
-              <Button
-                size="lg"
-                variant="outline"
-                className="text-base h-11 px-6"
-                asChild
-              >
-                <Link to="/login">Sign In</Link>
-              </Button>
-            </div>
-          )}
-          {isAuthenticated && (
-            <div className="pt-2">
-              <Button size="lg" className="text-base h-11 px-6" asChild>
-                <Link to="/dashboard">
-                  Go to Dashboard
-                  <ArrowRight className="size-4" />
+                <Link to="/login">
+                  <Button size="lg" variant="outline">
+                    Sign In
+                  </Button>
                 </Link>
-              </Button>
+              </div>
             </div>
-          )}
+          </section>
 
-          <div className="flex items-center justify-center gap-6 pt-4 text-sm text-muted-foreground">
-            <div className="flex items-center gap-1.5">
-              <Check className="size-4 text-chart-1" />
-              <span>Benefit one</span>
+          {/* Features */}
+          <section className="py-16 px-4 bg-muted/30">
+            <div className="max-w-4xl mx-auto">
+              <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+                <FeatureCard
+                  icon={<Clock className="h-6 w-6" />}
+                  title="Time Tracking"
+                  desc="Log daily start/end times with auto-calculated hours"
+                />
+                <FeatureCard
+                  icon={<DollarSign className="h-6 w-6" />}
+                  title="Pay Calculator"
+                  desc="Instant gross & net pay with tax withholding breakdown"
+                />
+                <FeatureCard
+                  icon={<Users className="h-6 w-6" />}
+                  title="Multi-Worker"
+                  desc="Track multiple team members with individual rates"
+                />
+                <FeatureCard
+                  icon={<Shield className="h-6 w-6" />}
+                  title="Tax Deductions"
+                  desc="Federal, state, Social Security & Medicare withholding"
+                />
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              <Check className="size-4 text-chart-1" />
-              <span>Benefit two</span>
-            </div>
-            <div className="hidden sm:flex items-center gap-1.5">
-              <Check className="size-4 text-chart-1" />
-              <span>Benefit three</span>
-            </div>
-          </div>
+          </section>
         </div>
-      </section>
+      </Unauthenticated>
+    </>
+  );
+}
 
-      <section className="py-20 md:py-32 border-t bg-muted/30">
-        <div className="container">
-          <div className="text-center mb-16">
-            <p className="text-sm font-medium text-muted-foreground mb-3 tracking-wide uppercase">
-              Features
-            </p>
-            <h2 className="text-3xl md:text-4xl font-bold tracking-tight mb-4">
-              Features Section Title
-            </h2>
-            <p className="text-muted-foreground max-w-xl mx-auto text-lg">
-              A brief description of what makes this product special and why
-              users should care about these features.
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-5xl mx-auto">
-            <div className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-background to-muted/50 border p-6 md:p-8 transition-all hover:shadow-lg hover:border-foreground/20">
-              <div className="absolute top-0 right-0 -mt-4 -mr-4 size-24 rounded-full bg-chart-1/10 blur-2xl transition-all group-hover:bg-chart-1/20" />
-              <div className="relative">
-                <div className="inline-flex size-11 items-center justify-center rounded-xl bg-chart-1/10 mb-5">
-                  <Zap className="size-5 text-chart-1" />
-                </div>
-                <h3 className="font-semibold text-lg mb-2">Feature One</h3>
-                <p className="text-muted-foreground text-sm leading-relaxed">
-                  Here we describe the first key feature. It solves a specific
-                  problem for users.
-                </p>
-              </div>
-            </div>
-
-            <div className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-background to-muted/50 border p-6 md:p-8 transition-all hover:shadow-lg hover:border-foreground/20">
-              <div className="absolute top-0 right-0 -mt-4 -mr-4 size-24 rounded-full bg-chart-2/10 blur-2xl transition-all group-hover:bg-chart-2/20" />
-              <div className="relative">
-                <div className="inline-flex size-11 items-center justify-center rounded-xl bg-chart-2/10 mb-5">
-                  <Shield className="size-5 text-chart-2" />
-                </div>
-                <h3 className="font-semibold text-lg mb-2">Feature Two</h3>
-                <p className="text-muted-foreground text-sm leading-relaxed">
-                  This is where we explain the second feature. It complements
-                  the first one.
-                </p>
-              </div>
-            </div>
-
-            <div className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-background to-muted/50 border p-6 md:p-8 transition-all hover:shadow-lg hover:border-foreground/20">
-              <div className="absolute top-0 right-0 -mt-4 -mr-4 size-24 rounded-full bg-chart-3/10 blur-2xl transition-all group-hover:bg-chart-3/20" />
-              <div className="relative">
-                <div className="inline-flex size-11 items-center justify-center rounded-xl bg-chart-3/10 mb-5">
-                  <Sparkles className="size-5 text-chart-3" />
-                </div>
-                <h3 className="font-semibold text-lg mb-2">Feature Three</h3>
-                <p className="text-muted-foreground text-sm leading-relaxed">
-                  The third feature rounds out the offering. Together they
-                  create a solution.
-                </p>
-              </div>
-            </div>
-
-            <div className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-background to-muted/50 border p-6 md:p-8 md:col-span-2 lg:col-span-2 transition-all hover:shadow-lg hover:border-foreground/20">
-              <div className="absolute bottom-0 left-0 -mb-8 -ml-8 size-32 rounded-full bg-chart-4/10 blur-2xl transition-all group-hover:bg-chart-4/20" />
-              <div className="relative flex flex-col md:flex-row md:items-center gap-6">
-                <div className="inline-flex size-14 shrink-0 items-center justify-center rounded-2xl bg-chart-4/10">
-                  <Layers className="size-7 text-chart-4" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-lg mb-2">
-                    Feature Four - A Bigger Highlight
-                  </h3>
-                  <p className="text-muted-foreground text-sm leading-relaxed">
-                    This larger card can highlight a key differentiator or main
-                    value proposition. Use this space to elaborate on what makes
-                    your product stand out.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="group relative overflow-hidden rounded-2xl bg-primary text-primary-foreground p-6 md:p-8 transition-all hover:shadow-lg">
-              <div className="relative">
-                <h3 className="font-semibold text-lg mb-2">Ready to start?</h3>
-                <p className="text-primary-foreground/80 text-sm leading-relaxed mb-4">
-                  Join thousands of users already using our platform.
-                </p>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="bg-background text-foreground hover:bg-background/90"
-                  asChild
-                >
-                  <Link to="/signup">
-                    Get Started
-                    <ArrowRight className="size-4" />
-                  </Link>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+function FeatureCard({
+  icon,
+  title,
+  desc,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  desc: string;
+}) {
+  return (
+    <div className="text-center space-y-3 p-6 rounded-xl bg-background border">
+      <div className="mx-auto w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+        {icon}
+      </div>
+      <h3 className="font-semibold">{title}</h3>
+      <p className="text-sm text-muted-foreground">{desc}</p>
     </div>
   );
 }
