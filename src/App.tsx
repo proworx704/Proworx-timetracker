@@ -17,6 +17,9 @@ import {
   TimeEntriesPage,
   PayoutsPage,
   TaxSettingsPage,
+  OnboardingPage,
+  WorkerDashboardPage,
+  MyPayPage,
 } from "./pages";
 
 function App() {
@@ -35,12 +38,23 @@ function App() {
           </Route>
 
           <Route element={<ProtectedRoute />}>
+            {/* Onboarding - no sidebar */}
+            <Route path="/onboarding" element={<OnboardingPage />} />
+
+            {/* App with sidebar - requires org membership */}
             <Route element={<AppLayout />}>
+              {/* Admin pages */}
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/workers" element={<WorkersPage />} />
               <Route path="/time-entries" element={<TimeEntriesPage />} />
               <Route path="/payouts" element={<PayoutsPage />} />
               <Route path="/tax-settings" element={<TaxSettingsPage />} />
+
+              {/* Worker pages */}
+              <Route path="/my-hours" element={<WorkerDashboardPage />} />
+              <Route path="/my-pay" element={<MyPayPage />} />
+
+              {/* Shared pages */}
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
           </Route>

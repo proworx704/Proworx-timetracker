@@ -10,12 +10,15 @@ import {
   Clock,
   DollarSign,
   Receipt,
+
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "@/contexts/ThemeContext";
+import { useOrg } from "@/contexts/OrgContext";
 import { APP_NAME } from "@/lib/constants";
 import { api } from "../../convex/_generated/api";
 import { Avatar, AvatarFallback } from "./ui/avatar";
+import { Badge } from "./ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,15 +40,24 @@ import {
   useSidebar,
 } from "./ui/sidebar";
 
-const mainNav = [
+const adminMainNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/time-entries", label: "Time Entries", icon: Clock },
   { href: "/workers", label: "Workers", icon: Users },
   { href: "/payouts", label: "Payouts", icon: DollarSign },
 ];
 
-const settingsNav = [
+const adminSettingsNav = [
   { href: "/tax-settings", label: "Tax Settings", icon: Receipt },
+  { href: "/settings", label: "Account", icon: Settings },
+];
+
+const workerMainNav = [
+  { href: "/my-hours", label: "My Hours", icon: Clock },
+  { href: "/my-pay", label: "My Pay", icon: DollarSign },
+];
+
+const workerSettingsNav = [
   { href: "/settings", label: "Account", icon: Settings },
 ];
 
@@ -76,6 +88,11 @@ function NavLink({
 
 function SidebarNav() {
   const location = useLocation();
+  const { membership } = useOrg();
+
+  const isAdmin = membership?.role === "admin";
+  const mainNav = isAdmin ? adminMainNav : workerMainNav;
+  const settingsNav = isAdmin ? adminSettingsNav : workerSettingsNav;
 
   return (
     <SidebarContent>
@@ -120,6 +137,7 @@ function SidebarUserMenu() {
   const { signOut } = useAuthActions();
   const { theme, toggleTheme, switchable } = useTheme();
   const { setOpenMobile } = useSidebar();
+  const { membership } = useOrg();
 
   return (
     <SidebarFooter className="border-t border-sidebar-border">
@@ -134,9 +152,19 @@ function SidebarUserMenu() {
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex flex-col items-start text-left">
-                  <span className="text-sm font-medium truncate">
-                    {user?.name || "User"}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-medium truncate">
+                      {user?.name || "User"}
+                    </span>
+                    {membership && (
+                      <Badge
+                        variant={membership.role === "admin" ? "default" : "secondary"}
+                        className="text-[10px] px-1.5 py-0 h-4"
+                      >
+                        {membership.role === "admin" ? "Admin" : "Worker"}
+                      </Badge>
+                    )}
+                  </div>
                   <span className="text-xs text-muted-foreground truncate">
                     {user?.email}
                   </span>
@@ -182,18 +210,27 @@ function SidebarUserMenu() {
 
 function SidebarHeaderContent() {
   const { setOpenMobile } = useSidebar();
+  const { membership } = useOrg();
+  const defaultPath = membership?.role === "admin" ? "/dashboard" : "/my-hours";
 
   return (
     <SidebarHeader className="border-b border-sidebar-border">
       <Link
-        to="/dashboard"
+        to={defaultPath}
         onClick={() => setOpenMobile(false)}
         className="flex items-center gap-2.5 px-2 py-1 font-semibold text-lg"
       >
         <div className="size-8 rounded-lg bg-emerald-600 flex items-center justify-center">
           <Clock className="size-4 text-white" />
         </div>
-        <span className="text-base">{APP_NAME}</span>
+        <div className="flex flex-col">
+          <span className="text-base leading-tight">{APP_NAME}</span>
+          {membership?.orgName && (
+            <span className="text-[10px] text-muted-foreground font-normal leading-tight truncate max-w-[140px]">
+              {membership.orgName}
+            </span>
+          )}
+        </div>
       </Link>
     </SidebarHeader>
   );

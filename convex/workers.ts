@@ -1,51 +1,48 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { getUserOrgMembership, requireAdmin } from "./lib";
 
 export const list = query({
   args: {},
-  returns: v.array(
-    v.object({
-      _id: v.id("workers"),
-      _creationTime: v.number(),
-      name: v.string(),
-      hourlyRate: v.number(),
-      phone: v.optional(v.string()),
-      email: v.optional(v.string()),
-      isActive: v.boolean(),
-      userId: v.id("users"),
-    })
-  ),
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return [];
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem) return [];
+
+    // Only admins can see the workers list
+    if (mem.role !== "admin") return [];
+
     return await ctx.db
       .query("workers")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .withIndex("by_orgId", (q) => q.eq("orgId", mem.orgId))
       .collect();
   },
 });
 
 export const get = query({
   args: { id: v.id("workers") },
-  returns: v.union(
-    v.object({
-      _id: v.id("workers"),
-      _creationTime: v.number(),
-      name: v.string(),
-      hourlyRate: v.number(),
-      phone: v.optional(v.string()),
-      email: v.optional(v.string()),
-      isActive: v.boolean(),
-      userId: v.id("users"),
-    }),
-    v.null()
-  ),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem) return null;
+
     const worker = await ctx.db.get(args.id);
-    if (!worker || worker.userId !== userId) return null;
+    if (!worker || worker.orgId !== mem.orgId) return null;
+
+    // Workers can only see their own linked record
+    if (mem.role === "worker" && mem.linkedWorkerId !== args.id) return null;
+
+    return worker;
+  },
+});
+
+/** Get the linked worker record for the current worker-role user */
+export const getMyWorkerRecord = query({
+  args: {},
+  handler: async (ctx) => {
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem || !mem.linkedWorkerId) return null;
+
+    const worker = await ctx.db.get(mem.linkedWorkerId);
+    if (!worker || worker.orgId !== mem.orgId) return null;
     return worker;
   },
 });
@@ -59,12 +56,13 @@ export const create = mutation({
   },
   returns: v.id("workers"),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { userId, orgId } = await requireAdmin(ctx);
+
     return await ctx.db.insert("workers", {
       ...args,
       isActive: true,
       userId,
+      orgId,
     });
   },
 });
@@ -80,10 +78,11 @@ export const update = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { orgId } = await requireAdmin(ctx);
+
     const worker = await ctx.db.get(args.id);
-    if (!worker || worker.userId !== userId) throw new Error("Not found");
+    if (!worker || worker.orgId !== orgId) throw new Error("Not found");
+
     const { id, ...updates } = args;
     const filtered = Object.fromEntries(
       Object.entries(updates).filter(([, v]) => v !== undefined)
@@ -97,10 +96,11 @@ export const remove = mutation({
   args: { id: v.id("workers") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { orgId } = await requireAdmin(ctx);
+
     const worker = await ctx.db.get(args.id);
-    if (!worker || worker.userId !== userId) throw new Error("Not found");
+    if (!worker || worker.orgId !== orgId) throw new Error("Not found");
+
     await ctx.db.delete(args.id);
     return null;
   },

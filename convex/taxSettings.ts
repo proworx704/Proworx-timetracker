@@ -1,52 +1,38 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { getUserOrgMembership, requireAdmin } from "./lib";
 
 const DEFAULT_TAX_SETTINGS = {
-  federalRate: 10, // 10% federal withholding (simplified for part-time)
-  stateRate: 4.5, // NC flat state income tax
-  socialSecurityRate: 6.2, // FICA Social Security
-  medicareRate: 1.45, // FICA Medicare
+  federalRate: 10,
+  stateRate: 4.5,
+  socialSecurityRate: 6.2,
+  medicareRate: 1.45,
 };
 
+/** Get tax settings for the org. Admin only. */
 export const get = query({
   args: {},
-  returns: v.union(
-    v.object({
-      _id: v.id("taxSettings"),
-      _creationTime: v.number(),
-      federalRate: v.number(),
-      stateRate: v.number(),
-      socialSecurityRate: v.number(),
-      medicareRate: v.number(),
-      userId: v.id("users"),
-    }),
-    v.null()
-  ),
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem || mem.role !== "admin") return null;
+
     const settings = await ctx.db
       .query("taxSettings")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
+      .withIndex("by_orgId", (q) => q.eq("orgId", mem.orgId))
+      .first();
+
     return settings;
   },
 });
 
 export const getDefaults = query({
   args: {},
-  returns: v.object({
-    federalRate: v.number(),
-    stateRate: v.number(),
-    socialSecurityRate: v.number(),
-    medicareRate: v.number(),
-  }),
   handler: async () => {
     return DEFAULT_TAX_SETTINGS;
   },
 });
 
+/** Upsert tax settings. Admin only. */
 export const upsert = mutation({
   args: {
     federalRate: v.number(),
@@ -56,16 +42,17 @@ export const upsert = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { userId, orgId } = await requireAdmin(ctx);
+
     const existing = await ctx.db
       .query("taxSettings")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
+      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+      .first();
+
     if (existing) {
       await ctx.db.patch(existing._id, args);
     } else {
-      await ctx.db.insert("taxSettings", { ...args, userId });
+      await ctx.db.insert("taxSettings", { ...args, userId, orgId });
     }
     return null;
   },

@@ -1,37 +1,32 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { getUserOrgMembership, requireAdmin } from "./lib";
 
-const payoutValidator = v.object({
-  _id: v.id("weeklyPayouts"),
-  _creationTime: v.number(),
-  workerId: v.id("workers"),
-  weekStart: v.string(),
-  weekEnd: v.string(),
-  totalHours: v.number(),
-  grossPay: v.number(),
-  federalTax: v.number(),
-  stateTax: v.number(),
-  socialSecurity: v.number(),
-  medicare: v.number(),
-  totalDeductions: v.number(),
-  netPay: v.number(),
-  payDate: v.string(),
-  isPaid: v.boolean(),
-  paidAt: v.optional(v.string()),
-  userId: v.id("users"),
-});
-
+/**
+ * List all payouts.
+ * Admin: all payouts in the org.
+ * Worker: only their own payouts.
+ */
 export const list = query({
   args: {},
-  returns: v.array(payoutValidator),
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return [];
-    const payouts = await ctx.db
-      .query("weeklyPayouts")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .collect();
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem) return [];
+
+    let payouts;
+    if (mem.role === "admin") {
+      payouts = await ctx.db
+        .query("weeklyPayouts")
+        .withIndex("by_orgId", (q) => q.eq("orgId", mem.orgId))
+        .collect();
+    } else {
+      if (!mem.linkedWorkerId) return [];
+      payouts = await ctx.db
+        .query("weeklyPayouts")
+        .withIndex("by_worker", (q) => q.eq("workerId", mem.linkedWorkerId!))
+        .collect();
+    }
+
     // Sort by weekStart descending (newest first)
     return payouts.sort((a, b) => b.weekStart.localeCompare(a.weekStart));
   },
@@ -39,16 +34,24 @@ export const list = query({
 
 export const listByWeek = query({
   args: { weekStart: v.string() },
-  returns: v.array(payoutValidator),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return [];
-    return await ctx.db
-      .query("weeklyPayouts")
-      .withIndex("by_userId_weekStart", (q) =>
-        q.eq("userId", userId).eq("weekStart", args.weekStart)
-      )
-      .collect();
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem) return [];
+
+    if (mem.role === "admin") {
+      const all = await ctx.db
+        .query("weeklyPayouts")
+        .withIndex("by_orgId", (q) => q.eq("orgId", mem.orgId))
+        .collect();
+      return all.filter((p) => p.weekStart === args.weekStart);
+    } else {
+      if (!mem.linkedWorkerId) return [];
+      const all = await ctx.db
+        .query("weeklyPayouts")
+        .withIndex("by_worker", (q) => q.eq("workerId", mem.linkedWorkerId!))
+        .collect();
+      return all.filter((p) => p.weekStart === args.weekStart);
+    }
   },
 });
 
@@ -57,17 +60,21 @@ export const getByWorkerAndWeek = query({
     workerId: v.id("workers"),
     weekStart: v.string(),
   },
-  returns: v.union(payoutValidator, v.null()),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
+    const mem = await getUserOrgMembership(ctx);
+    if (!mem) return null;
+
+    // Workers can only see their own payouts
+    if (mem.role === "worker" && mem.linkedWorkerId !== args.workerId) return null;
+
     const payout = await ctx.db
       .query("weeklyPayouts")
       .withIndex("by_worker_weekStart", (q) =>
         q.eq("workerId", args.workerId).eq("weekStart", args.weekStart)
       )
       .unique();
-    if (payout && payout.userId !== userId) return null;
+
+    if (payout && payout.orgId !== mem.orgId) return null;
     return payout;
   },
 });
@@ -75,38 +82,36 @@ export const getByWorkerAndWeek = query({
 // Calculate the next Thursday after a given Sunday (weekEnd)
 function getPayDate(weekEnd: string): string {
   const d = new Date(weekEnd + "T12:00:00");
-  // weekEnd is Sunday (day 0), so Thursday is +4 days
   const dayOfWeek = d.getDay();
   const daysUntilThursday = dayOfWeek <= 4 ? 4 - dayOfWeek : 11 - dayOfWeek;
   d.setDate(d.getDate() + daysUntilThursday);
   return d.toISOString().split("T")[0];
 }
 
+/** Generate payouts for a week. Admin only. */
 export const generate = mutation({
   args: {
-    weekStart: v.string(), // Monday YYYY-MM-DD
-    weekEnd: v.string(), // Sunday YYYY-MM-DD
+    weekStart: v.string(),
+    weekEnd: v.string(),
   },
-  returns: v.array(v.id("weeklyPayouts")),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { userId, orgId } = await requireAdmin(ctx);
 
-    // Get tax settings
+    // Get tax settings for the org
     const taxSettings = await ctx.db
       .query("taxSettings")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
+      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
+      .first();
 
     const fedRate = taxSettings?.federalRate ?? 10;
     const stateRate = taxSettings?.stateRate ?? 4.5;
     const ssRate = taxSettings?.socialSecurityRate ?? 6.2;
     const medRate = taxSettings?.medicareRate ?? 1.45;
 
-    // Get all workers
+    // Get all workers in the org
     const workers = await ctx.db
       .query("workers")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
       .collect();
 
     const payDate = getPayDate(args.weekEnd);
@@ -134,7 +139,8 @@ export const generate = mutation({
       const stateTax = Math.round(grossPay * (stateRate / 100) * 100) / 100;
       const socialSecurity = Math.round(grossPay * (ssRate / 100) * 100) / 100;
       const medicare = Math.round(grossPay * (medRate / 100) * 100) / 100;
-      const totalDeductions = Math.round((federalTax + stateTax + socialSecurity + medicare) * 100) / 100;
+      const totalDeductions =
+        Math.round((federalTax + stateTax + socialSecurity + medicare) * 100) / 100;
       const netPay = Math.round((grossPay - totalDeductions) * 100) / 100;
 
       // Delete existing payout for same worker + week if it exists
@@ -163,22 +169,25 @@ export const generate = mutation({
         payDate,
         isPaid: false,
         userId,
+        orgId,
       });
       payoutIds.push(id);
     }
 
-    return payoutIds as any;
+    return payoutIds;
   },
 });
 
+/** Mark a payout as paid. Admin only. */
 export const markPaid = mutation({
   args: { id: v.id("weeklyPayouts") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { orgId } = await requireAdmin(ctx);
+
     const payout = await ctx.db.get(args.id);
-    if (!payout || payout.userId !== userId) throw new Error("Not found");
+    if (!payout || payout.orgId !== orgId) throw new Error("Not found");
+
     await ctx.db.patch(args.id, {
       isPaid: true,
       paidAt: new Date().toISOString(),
@@ -187,14 +196,16 @@ export const markPaid = mutation({
   },
 });
 
+/** Mark a payout as unpaid. Admin only. */
 export const markUnpaid = mutation({
   args: { id: v.id("weeklyPayouts") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { orgId } = await requireAdmin(ctx);
+
     const payout = await ctx.db.get(args.id);
-    if (!payout || payout.userId !== userId) throw new Error("Not found");
+    if (!payout || payout.orgId !== orgId) throw new Error("Not found");
+
     await ctx.db.patch(args.id, {
       isPaid: false,
       paidAt: undefined,
@@ -203,14 +214,16 @@ export const markUnpaid = mutation({
   },
 });
 
+/** Remove a payout. Admin only. */
 export const remove = mutation({
   args: { id: v.id("weeklyPayouts") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new Error("Not authenticated");
+    const { orgId } = await requireAdmin(ctx);
+
     const payout = await ctx.db.get(args.id);
-    if (!payout || payout.userId !== userId) throw new Error("Not found");
+    if (!payout || payout.orgId !== orgId) throw new Error("Not found");
+
     await ctx.db.delete(args.id);
     return null;
   },

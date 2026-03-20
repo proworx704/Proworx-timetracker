@@ -5,14 +5,35 @@ import { v } from "convex/values";
 const schema = defineSchema({
   ...authTables,
 
+  organizations: defineTable({
+    name: v.string(),
+    ownerId: v.id("users"),
+    createdAt: v.string(), // ISO timestamp
+  }).index("by_ownerId", ["ownerId"]),
+
+  orgMembers: defineTable({
+    orgId: v.id("organizations"),
+    userId: v.id("users"),
+    role: v.union(v.literal("admin"), v.literal("worker")),
+    linkedWorkerId: v.optional(v.id("workers")),
+    joinedAt: v.string(), // ISO timestamp
+  })
+    .index("by_userId", ["userId"])
+    .index("by_orgId", ["orgId"])
+    .index("by_orgId_userId", ["orgId", "userId"]),
+
   workers: defineTable({
     name: v.string(),
     hourlyRate: v.number(),
     phone: v.optional(v.string()),
     email: v.optional(v.string()),
     isActive: v.boolean(),
-    userId: v.id("users"), // who created this worker
-  }).index("by_userId", ["userId"]),
+    userId: v.id("users"), // who created this worker (legacy + audit)
+    orgId: v.optional(v.id("organizations")),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_orgId", ["orgId"])
+    .index("by_email", ["email"]),
 
   timeEntries: defineTable({
     workerId: v.id("workers"),
@@ -21,20 +42,25 @@ const schema = defineSchema({
     endTime: v.string(), // HH:mm (24hr)
     hoursWorked: v.number(), // auto-calculated
     notes: v.optional(v.string()),
-    userId: v.id("users"), // who entered this
+    userId: v.id("users"), // who entered this (legacy + audit)
+    orgId: v.optional(v.id("organizations")),
   })
     .index("by_worker", ["workerId"])
     .index("by_worker_date", ["workerId", "date"])
     .index("by_userId", ["userId"])
-    .index("by_date", ["date"]),
+    .index("by_date", ["date"])
+    .index("by_orgId", ["orgId"]),
 
   taxSettings: defineTable({
     federalRate: v.number(), // percentage e.g. 10
     stateRate: v.number(), // NC state tax percentage
     socialSecurityRate: v.number(), // 6.2
     medicareRate: v.number(), // 1.45
-    userId: v.id("users"), // owner
-  }).index("by_userId", ["userId"]),
+    userId: v.id("users"), // owner (legacy)
+    orgId: v.optional(v.id("organizations")),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_orgId", ["orgId"]),
 
   weeklyPayouts: defineTable({
     workerId: v.id("workers"),
@@ -51,12 +77,14 @@ const schema = defineSchema({
     payDate: v.string(), // following Thursday YYYY-MM-DD
     isPaid: v.boolean(),
     paidAt: v.optional(v.string()), // ISO timestamp when marked paid
-    userId: v.id("users"),
+    userId: v.id("users"), // legacy + audit
+    orgId: v.optional(v.id("organizations")),
   })
     .index("by_worker", ["workerId"])
     .index("by_userId", ["userId"])
     .index("by_userId_weekStart", ["userId", "weekStart"])
-    .index("by_worker_weekStart", ["workerId", "weekStart"]),
+    .index("by_worker_weekStart", ["workerId", "weekStart"])
+    .index("by_orgId", ["orgId"]),
 });
 
 export default schema;

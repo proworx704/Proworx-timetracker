@@ -7,3 +7,6 @@ export { default as WorkersPage } from "./WorkersPage";
 export { default as TimeEntriesPage } from "./TimeEntriesPage";
 export { default as PayoutsPage } from "./PayoutsPage";
 export { default as TaxSettingsPage } from "./TaxSettingsPage";
+export { default as OnboardingPage } from "./OnboardingPage";
+export { default as WorkerDashboardPage } from "./WorkerDashboardPage";
+export { default as MyPayPage } from "./MyPayPage";
