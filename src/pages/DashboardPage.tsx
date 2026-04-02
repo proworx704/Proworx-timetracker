@@ -12,6 +12,7 @@ import {
   Check,
   X,
   Pencil,
+  Trash2,
 } from "lucide-react";
 import { useState, useMemo } from "react";
 import { Link } from "react-router-dom";
@@ -58,6 +59,7 @@ export default function DashboardPage() {
   const generatePayouts = useMutation(api.weeklyPayouts.generate);
   const markPaid = useMutation(api.weeklyPayouts.markPaid);
   const markUnpaid = useMutation(api.weeklyPayouts.markUnpaid);
+  const removePayout = useMutation(api.weeklyPayouts.remove);
   const approveEntry = useMutation(api.timeEntries.approve);
   const rejectEntry = useMutation(api.timeEntries.reject);
   const adjustAndApprove = useMutation(api.timeEntries.adjustAndApprove);
@@ -95,6 +97,24 @@ export default function DashboardPage() {
   const totalNetPay = payouts.reduce((sum, p) => sum + p.netPay, 0);
   const totalDeductions = payouts.reduce((sum, p) => sum + p.totalDeductions, 0);
   const allPaid = payouts.length > 0 && payouts.every((p) => p.isPaid);
+
+  // Delete payout dialog state
+  const [deletePayoutDialog, setDeletePayoutDialog] = useState<{
+    open: boolean;
+    payoutId?: Id<"weeklyPayouts">;
+    workerName?: string;
+  }>({ open: false });
+
+  const handleDeletePayout = async () => {
+    if (!deletePayoutDialog.payoutId) return;
+    try {
+      await removePayout({ id: deletePayoutDialog.payoutId });
+      toast.success("Payout deleted");
+      setDeletePayoutDialog({ open: false });
+    } catch {
+      toast.error("Failed to delete payout");
+    }
+  };
 
   // Adjust dialog state
   const [adjustDialog, setAdjustDialog] = useState<{
@@ -424,7 +444,7 @@ export default function DashboardPage() {
                             )}
                           </div>
                           {payout && (
-                            <div className="flex items-center justify-between">
+                            <div className="space-y-2">
                               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                                 {payout.isPaid ? (
                                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
@@ -435,18 +455,44 @@ export default function DashboardPage() {
                                   ? "Paid via Zelle"
                                   : `Pay by ${formatDateShort(payout.payDate)}`}
                               </div>
-                              <Button
-                                variant={payout.isPaid ? "ghost" : "default"}
-                                size="sm"
-                                className="h-7 text-xs"
-                                onClick={() =>
-                                  payout.isPaid
-                                    ? markUnpaid({ id: payout._id })
-                                    : markPaid({ id: payout._id })
-                                }
-                              >
-                                {payout.isPaid ? "Undo" : "Mark Paid"}
-                              </Button>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant={payout.isPaid ? "secondary" : "default"}
+                                  size="sm"
+                                  className={`flex-1 h-8 text-xs ${!payout.isPaid ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
+                                  onClick={() =>
+                                    payout.isPaid
+                                      ? markUnpaid({ id: payout._id })
+                                      : markPaid({ id: payout._id })
+                                  }
+                                >
+                                  {payout.isPaid ? (
+                                    <>
+                                      <CheckCircle2 className="h-3 w-3 mr-1 text-emerald-500" />
+                                      Paid — Undo
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Circle className="h-3 w-3 mr-1" />
+                                      Mark Paid
+                                    </>
+                                  )}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 px-2.5 text-red-400 hover:text-red-600 hover:bg-red-50 border-red-200"
+                                  onClick={() =>
+                                    setDeletePayoutDialog({
+                                      open: true,
+                                      payoutId: payout._id,
+                                      workerName: worker.name,
+                                    })
+                                  }
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
                             </div>
                           )}
                         </>
@@ -618,6 +664,39 @@ export default function DashboardPage() {
             <Button onClick={handleAdjustSave} className="bg-emerald-600 hover:bg-emerald-700">
               <Check className="mr-1 h-4 w-4" />
               Adjust & Approve
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Payout Confirmation Dialog */}
+      <Dialog
+        open={deletePayoutDialog.open}
+        onOpenChange={(open) => {
+          if (!open) setDeletePayoutDialog({ open: false });
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Payout</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete the payout for{" "}
+              <strong>{deletePayoutDialog.workerName}</strong> for this week?
+              <br />
+              <br />
+              This removes the payout record. You can always regenerate it later once all hours are logged.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setDeletePayoutDialog({ open: false })}
+            >
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={handleDeletePayout}>
+              <Trash2 className="h-4 w-4 mr-1.5" />
+              Delete Payout
             </Button>
           </DialogFooter>
         </DialogContent>
